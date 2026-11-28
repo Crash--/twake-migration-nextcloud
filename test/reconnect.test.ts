@@ -22,6 +22,7 @@ const { channel, connection } = vi.hoisted(() => {
 vi.mock('amqplib', () => ({ default: { connect: vi.fn().mockResolvedValue(connection) } }))
 
 import { RabbitMQClient, silentLogger } from '@linagora/rabbitmq-client'
+import { createLiveness } from '../src/runtime/liveness.js'
 
 function closeChannel() {
   const [, onClose] = channel.on.mock.calls.find(([event]) => event === 'close')!
@@ -40,6 +41,7 @@ describe('RabbitMQ reconnection', () => {
 
   it('consumes again when a queue is missing while subscriptions are restored', async () => {
     const client = new RabbitMQClient({ url: 'amqp://broker', connectionRetryDelay: 10, logger: silentLogger })
+    const isAlive = createLiveness(() => client.isConnected(), 60_000)
     await client.init()
     await client.subscribe('migration', 'nextcloud.migration.requested', 'migration.nextcloud.commands', vi.fn())
     channel.consume.mockClear()
@@ -56,6 +58,7 @@ describe('RabbitMQ reconnection', () => {
     expect(channel.consume).toHaveBeenCalledWith('migration.nextcloud.commands', expect.any(Function), {
       noAck: false,
     })
+    expect(isAlive()).toBe(true)
     await client.close()
   })
 })

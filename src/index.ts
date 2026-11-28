@@ -6,6 +6,7 @@ import { handleMigrationMessage } from './runtime/consumer.js'
 import { handleCancelMessage } from './runtime/cancel-consumer.js'
 import { createMigrationRunner } from './runtime/migration-runner.js'
 import { createOpsServer } from './runtime/http-server.js'
+import { aliveWhileBusy, createLiveness } from './runtime/liveness.js'
 import {
   bindActiveMigrationsSource,
   enableDefaultMetrics,
@@ -17,6 +18,9 @@ import { parseCancelCommand, parseMigrationCommand } from './domain/commands.js'
  * anything we leave behind, so this is a politeness ceiling rather
  * than a correctness one. */
 const SHUTDOWN_DRAIN_MS = 60_000
+/** How long RabbitMQ may stay disconnected before /healthz fails. It has
+ * to outlast broker outages a restart would not fix. */
+const LIVENESS_GRACE_MS = 10 * 60_000
 
 async function main(): Promise<void> {
   const config = loadConfig()
@@ -44,6 +48,10 @@ async function main(): Promise<void> {
   const opsServer = createOpsServer(
     config.httpPort,
     {
+      isAlive: aliveWhileBusy(
+        createLiveness(() => rabbitClient.isConnected(), LIVENESS_GRACE_MS),
+        () => migrationRunner.active,
+      ),
       isRabbitMQConnected: () => rabbitClient.isConnected(),
       isShuttingDown: () => shuttingDown,
     },
