@@ -10,7 +10,7 @@ import { aliveWhileBusy, createLiveness } from './runtime/liveness.js'
 import {
   bindActiveMigrationsSource,
   enableDefaultMetrics,
-  rabbitmqConnected,
+  bindRabbitMQConnectedSource,
 } from './runtime/metrics.js'
 import { parseCancelCommand, parseMigrationCommand } from './domain/commands.js'
 /** How long we give in-flight migrations to finish on SIGTERM/SIGINT
@@ -44,6 +44,8 @@ async function main(): Promise<void> {
     logger,
   })
 
+  bindRabbitMQConnectedSource(() => rabbitClient.isConnected())
+
   let shuttingDown = false
   const opsServer = createOpsServer(
     config.httpPort,
@@ -63,7 +65,6 @@ async function main(): Promise<void> {
   await opsServer.start()
 
   await rabbitClient.init()
-  rabbitmqConnected.set(1)
   logger.info({ event: 'rabbitmq.connected' }, 'Connected to RabbitMQ')
 
   await rabbitClient.subscribe(
@@ -128,7 +129,6 @@ async function main(): Promise<void> {
       active_migrations: migrationRunner.active,
     }, 'Shutting down')
     await rabbitClient.close()
-    rabbitmqConnected.set(0)
     const drained = await migrationRunner.drain(SHUTDOWN_DRAIN_MS)
     await opsServer.stop()
     logger.info({
